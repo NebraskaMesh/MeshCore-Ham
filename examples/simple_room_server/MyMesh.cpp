@@ -219,6 +219,7 @@ int MyMesh::handleRequest(ClientInfo *sender, uint32_t sender_timestamp, uint8_t
 }
 
 void MyMesh::logRxRaw(float snr, float rssi, const uint8_t raw[], int len) {
+  ham.onChannelActivity(_ms->getMillis());   // smart ID: channel is busy
 #if MESH_PACKET_LOGGING
   Serial.print(getLogDateTime());
   Serial.print(" RAW: ");
@@ -1017,9 +1018,23 @@ const char* MyMesh::hamAdvertName() {
   return ham_advert_name;
 }
 
+// ms until our next scheduled self advert (zero-hop or flood), or -1 if none is scheduled.
+long MyMesh::msUntilScheduledAdvert() {
+  unsigned long now = _ms->getMillis();
+  long best = -1;
+  unsigned long timers[2] = { next_local_advert, next_flood_advert };
+  for (int i = 0; i < 2; i++) {
+    if (timers[i] == 0) continue;                                   // timer off
+    long until = millisHasNowPassed(timers[i]) ? 0 : (long)(timers[i] - now);
+    if (best < 0 || until < best) best = until;
+  }
+  return best;
+}
+
 bool MyMesh::onBeforeTransmit(mesh::Packet* packet) {
   if (!ham.prefs().enabled && !ham_power_touched) return true;   // ham mode off: stock behaviour
 
+  ham.onChannelActivity(_ms->getMillis());   // smart ID: we're transmitting
   const char* name = hamAdvertName();
   bool must_apply;
   int8_t dbm = ham.selectPower(packet, name, _prefs.tx_power_dbm, _ms->getMillis(), must_apply);
@@ -1048,7 +1063,7 @@ bool MyMesh::saveFilter(ClientInfo* client) {
 void MyMesh::loop() {
   mesh::Mesh::loop();
 
-  if (ham.idPending() && ham.isStationIdDue(hamAdvertName(), _ms->getMillis())) {   // ham station ID: zero-hop advert carries name/callsign
+  if (ham.idPending() && ham.isStationIdDue(hamAdvertName(), _ms->getMillis(), msUntilScheduledAdvert())) {   // ham station ID: zero-hop advert carries name/callsign
     mesh::Packet* id_pkt = createSelfAdvert();
     if (id_pkt) {
       sendZeroHop(id_pkt, (uint32_t)0, _prefs.path_hash_mode + 1);

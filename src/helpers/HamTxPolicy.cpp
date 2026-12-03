@@ -65,6 +65,9 @@ HamTxPolicy::HamTxPolicy() {
   _n_pub = _n_enc = _n_ids = _n_vetoed = 0;
   _load_failed = false;
   _last_id_ms = _id_queued_ms = 0;
+  _last_activity_ms = 0;
+  _n_ids_held = _n_ids_merged = 0;
+  _merge_pending = false;
   _pub_since_id = false;
   rebuildKeys();
 }
@@ -231,6 +234,7 @@ int8_t HamTxPolicy::selectPower(const mesh::Packet* pkt, const char* node_name, 
   must_apply = false;
   if (isSelfAdvert(pkt)) {
     // every advert of ours carries our name (and callsign): restart the station ID timer
+    if (_merge_pending) { _n_ids_merged++; _merge_pending = false; }
     _last_id_ms = now_ms;
     _id_queued_ms = 0;
     _pub_since_id = false;
@@ -247,13 +251,34 @@ int8_t HamTxPolicy::selectPower(const mesh::Packet* pkt, const char* node_name, 
   return _prefs.pub_dbm;
 }
 
-bool HamTxPolicy::isStationIdDue(const char* node_name, unsigned long now_ms) {
+bool HamTxPolicy::isStationIdDue(const char* node_name, unsigned long now_ms, long ms_until_sched_advert) {
   if (_prefs.id_off || !_pub_since_id || !isActive(node_name)) return false;
   if (_id_queued_ms) {
     if (now_ms - _id_queued_ms < 60000UL) return false;   // still waiting to go out
     _id_queued_ms = 0;                                    // got lost, try again
   }
-  return now_ms - _last_id_ms >= (unsigned long)_prefs.id_interval_secs * 1000UL;
+  unsigned long interval = (unsigned long)_prefs.id_interval_secs * 1000UL;
+  unsigned long elapsed = now_ms - _last_id_ms;
+  if (elapsed < interval) return false;
+
+  // latest moment this ID may go out
+  unsigned long deadline = interval + HAM_ID_MAX_HOLD_MS;
+  if (deadline > HAM_ID_HARD_DEADLINE_MS) deadline = HAM_ID_HARD_DEADLINE_MS;
+  if (deadline < interval) deadline = interval;
+
+  // Merge: our own scheduled advert will go out before the deadline anyway, so let it be the ID.
+  if (ms_until_sched_advert >= 0 && elapsed + (unsigned long)ms_until_sched_advert <= deadline) {
+    _merge_pending = true;
+    return false;
+  }
+  _merge_pending = false;
+
+  // Busy-channel hold: wait for a quiet moment, but never past the deadline.
+  if (elapsed < deadline && _last_activity_ms != 0 && now_ms - _last_activity_ms < HAM_ID_QUIET_MS) {
+    return false;
+  }
+  if (elapsed > interval + 1000UL) _n_ids_held++;   // it had to wait for a gap (or hit the deadline)
+  return true;
 }
 
 int HamTxPolicy::findTag(const char* name) const {
@@ -459,8 +484,9 @@ bool HamTxPolicy::handleCommand(const char* command, char* reply, const char* no
     }
 
   } else if (takeWord(p, "stats")) {
-    sprintf(reply, "Sent since boot: %lu public, %lu private, %lu IDs, %lu blocked (power change failed)",
-      (unsigned long)_n_pub, (unsigned long)_n_enc, (unsigned long)_n_ids, (unsigned long)_n_vetoed);
+    sprintf(reply, "Since boot: %lu public, %lu private, %lu IDs (%lu waited for quiet, %lu merged w/ adverts), %lu blocked",
+      (unsigned long)_n_pub, (unsigned long)_n_enc, (unsigned long)_n_ids, (unsigned long)_n_ids_held,
+      (unsigned long)_n_ids_merged, (unsigned long)_n_vetoed);
 
   } else {
     strcpy(reply, "Unknown ham command. Type: ham help");

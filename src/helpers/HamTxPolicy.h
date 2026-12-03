@@ -34,6 +34,9 @@
  * last advert, and 'id_interval_secs' (default 9 min) has passed since that last advert, the
  * owner is asked to send a zero-hop advert. ANY self advert (scheduled, manual, or this one)
  * restarts the timer. A node that hasn't sent public traffic sends no extra adverts at all.
+ * Smart ID: once due, the ID waits (up to a hard deadline, at most 9m45s after the last ID)
+ *   - for a quiet moment on the channel (no RX/TX for HAM_ID_QUIET_MS), and
+ *   - for the node's own scheduled advert, if that will go out before the deadline anyway.
  */
 
 #include <Arduino.h>   // needed for PlatformIO
@@ -56,6 +59,13 @@
 #ifndef HAM_ID_INTERVAL_SECS
   #define HAM_ID_INTERVAL_SECS 540   // 9 min: a little under 10 so queue/channel delays can't push it over
 #endif
+#ifndef HAM_ID_QUIET_MS
+  #define HAM_ID_QUIET_MS      3000  // busy-channel hold: wait for this much silence before an ID
+#endif
+#ifndef HAM_ID_MAX_HOLD_MS
+  #define HAM_ID_MAX_HOLD_MS   45000 // ...but never hold longer than this past the interval
+#endif
+#define HAM_ID_HARD_DEADLINE_MS 585000UL  // 9m45s: an ID is never held past this (10 min rule)
 #ifndef HAM_ENC_TX_POWER
   #define HAM_ENC_TX_POWER     10
 #endif
@@ -101,6 +111,9 @@ class HamTxPolicy {
   // station ID state
   unsigned long _last_id_ms;     // when our last advert went out (0 = boot)
   unsigned long _id_queued_ms;   // 0 = no ID waiting to go out
+  unsigned long _last_activity_ms; // last time the channel was busy (RX or our own TX)
+  uint32_t _n_ids_held, _n_ids_merged;
+  bool _merge_pending;
   bool _pub_since_id;            // sent public traffic since our last advert?
 
   bool isSelfAdvert(const mesh::Packet* pkt) const;
@@ -138,7 +151,12 @@ public:
   void onTxVetoed() { _n_vetoed++; }
 
   /** true when the owner should send a zero-hop self advert as the station ID */
-  bool isStationIdDue(const char* node_name, unsigned long now_ms);
+  /**
+   * ms_until_sched_advert: ms until the owner's next scheduled self advert, or -1 if none.
+   */
+  bool isStationIdDue(const char* node_name, unsigned long now_ms, long ms_until_sched_advert = -1);
+  /** owner calls this whenever the channel is busy (packet received or sent) */
+  void onChannelActivity(unsigned long now_ms) { _last_activity_ms = now_ms; }
   /** cheap pre-check so the owner only builds the advert name when an ID could be due */
   bool idPending() const { return _pub_since_id && !_prefs.id_off && _prefs.enabled; }
   void onStationIdQueued(unsigned long now_ms) { _id_queued_ms = now_ms ? now_ms : 1; }

@@ -105,6 +105,7 @@ class MyMesh : public mesh::Mesh, public CommonCLICallbacks {
   HamTxPolicy ham;          // per-packet TX power for Part 97 / Part 15 split
   char ham_advert_name[MAX_ADVERT_DATA_SIZE];   // node name as adverts send it
   const char* hamAdvertName();
+  long msUntilScheduledAdvert();
   bool ham_power_touched = false;   // we've set a ham power on the radio since 'tx' was last applied
   unsigned long dirty_contacts_expiry;
   uint8_t reply_data[MAX_PACKET_PAYLOAD];

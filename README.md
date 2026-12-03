@@ -95,6 +95,16 @@ While ham mode is **ON**, the firmware makes sure your callsign goes out regular
 - **Why 9 minutes and not 10?** The rule is "at least every 10 minutes." 9 minutes leaves room for the advert to wait its turn on a busy channel and still go out in time. Change it with `ham id N` (1 to 10 minutes). Choosing 10 actually uses 9.5 minutes for the same reason.
 - **Private-only traffic never triggers an ID**, because it's sent at unlicensed power.
 
+**Smart timing.** Once an ID is due, the firmware picks a good moment for it:
+
+- **Waits for a quiet channel.** If packets are flying, it holds the ID until there are 3 seconds of silence, so it doesn't land in the middle of traffic.
+- **Uses your scheduled advert instead.** If your node's own scheduled advert is about to go out anyway, it skips the extra ID and lets that advert do the job.
+- **Never waits too long.** Either way, the ID goes out no later than **9 minutes 45 seconds** after the last one, even on a channel that never goes quiet.
+
+`ham stats` shows how many IDs waited for a quiet moment and how many were covered by a scheduled advert.
+
+Relayed packets do **not** count as an ID. A repeater adds only a short key fragment (path hash) when it relays, not your callsign.
+
 Don't want it? `ham id off` turns it off, and then only your normal adverts go out.
 
 ---
@@ -187,7 +197,7 @@ All commands start with `ham`. They work over the serial console and over remote
 | `ham id` | Shows the station ID setting. | `ham id` |
 | `ham id N` | Sends a station ID advert every N minutes (1 to 10) while you're sending public traffic. Default 9. | `ham id 9` |
 | `ham id off` / `ham id on` | Turns the automatic station ID off or back on. | `ham id off` |
-| `ham stats` | Shows how many public and private packets and IDs were sent since the last reboot, and how many private packets were blocked because the radio refused the private power. | `ham stats` |
+| `ham stats` | Shows how many public and private packets and IDs were sent since the last reboot (and how many IDs waited for a quiet channel or were covered by a scheduled advert), plus how many private packets were blocked because the radio refused the private power. | `ham stats` |
 
 **What the status words mean:**
 
@@ -297,6 +307,6 @@ The whole-word callsign check, the advert-name length check, blocking private pa
 - `src/Mesh.h` / `.cpp`: `sendZeroHop()` takes an optional path hash size.
 - `examples/simple_repeater/MyMesh.*`, `examples/simple_room_server/MyMesh.*`: connect the pieces together.
 
-Optional build flags to pre-load settings on fresh installs: `-D HAM_ENABLED=1`, `-D HAM_CALLSIGN='"N0CALL"'`, `-D HAM_PUB_TX_POWER=22`, `-D HAM_ENC_TX_POWER=15`, `-D HAM_ID_INTERVAL_SECS=540`, `-D HAM_MAX_TAGS=8`.
+Optional build flags to pre-load settings on fresh installs: `-D HAM_ENABLED=1`, `-D HAM_CALLSIGN='"N0CALL"'`, `-D HAM_PUB_TX_POWER=22`, `-D HAM_ENC_TX_POWER=15`, `-D HAM_ID_INTERVAL_SECS=540`, `-D HAM_ID_QUIET_MS=3000`, `-D HAM_ID_MAX_HOLD_MS=45000`, `-D HAM_MAX_TAGS=8`.
 
 </details>
