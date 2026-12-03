@@ -1,6 +1,6 @@
 # MeshCore Ham Firmware
 
-**Stock MeshCore v1.18.0, plus one feature:** the radio uses a different transmit power depending on whether a packet is **public** (anyone can read it) or **private** (encrypted).
+**Stock MeshCore v1.19.0, plus one feature:** the radio uses a different transmit power depending on whether a packet is **public** (anyone can read it) or **private** (encrypted).
 
 That lets a licensed amateur radio operator send public traffic at **ham power** while private, encrypted traffic stays at a lower **unlicensed (Part 15) power**.
 
@@ -268,7 +268,7 @@ These are small changes that came up while running this firmware on a real netwo
 - **Zero-hop adverts carry your 2- or 3-byte path setting.** In stock MeshCore, only flood adverts carry the `set path.hash.mode` setting, so zero-hop adverts always showed up as "1 byte" in analyzers. Now both kinds carry your setting.
 - **Automatic station ID** (only while ham mode is ON): a zero-hop advert at most every 9 minutes, only while you're sending public traffic. See [Station ID](#station-id-automatic).
 
-`ver` shows the firmware version as **`v1.18.0-ham`**.
+`ver` shows the firmware version as **`v1.19.0-ham`**.
 
 ---
 
