@@ -116,6 +116,9 @@ class HamTxPolicy {
   bool _merge_pending;
   bool _pub_since_id;            // sent public traffic since our last advert?
 
+  // band check: edges of the signal the radio is actually using, in kHz (0 = not told yet)
+  uint32_t _lo_khz, _hi_khz;
+
   bool isSelfAdvert(const mesh::Packet* pkt) const;
 
   void rebuildKeys();
@@ -123,6 +126,8 @@ class HamTxPolicy {
   int  findTag(const char* name) const;
   void nameProblem(char* reply, const char* prefix, const char* advert_name, const char* full_name) const;
   void listChannels(char* reply) const;
+  bool inHamBand() const;
+  void bandProblem(char* reply, const char* prefix) const;
 
 public:
   HamTxPolicy();
@@ -131,12 +136,15 @@ public:
   void load(FILESYSTEM* fs);
   bool save(FILESYSTEM* fs);
 
+  /** owner calls this every time it sets the radio's frequency/bandwidth (incl. temp radio params) */
+  void setRadio(float freq_mhz, float bw_khz);
+
   static void deriveHashtagKey(const char* name, uint8_t secret16[16]);
 
   /** classify a packet that is about to be transmitted */
   HamTxClass classify(const mesh::Packet* pkt) const;
 
-  /** true if per-packet power switching is in effect (enabled + callsign in node name) */
+  /** true if per-packet power switching is in effect (enabled + callsign in node name + radio in a US ham band) */
   bool isActive(const char* node_name) const;
   /** short reason why ham mode isn't active, or NULL if it is */
   const char* inactiveReason(const char* node_name) const;

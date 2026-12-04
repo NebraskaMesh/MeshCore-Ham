@@ -21,9 +21,11 @@ That lets a licensed amateur radio operator send public traffic at **ham power**
 5. [Set it up (5 steps)](#set-it-up-5-steps)
 6. [Command list](#command-list)
 7. [Check that it's working](#check-that-its-working)
-8. [Troubleshooting & FAQ](#troubleshooting--faq)
-9. [Other differences from stock MeshCore](#other-differences-from-stock-meshcore)
-10. [Your responsibility](#your-responsibility)
+8. [Power settings & board limits](#power-settings--board-limits)
+9. [Troubleshooting & FAQ](#troubleshooting--faq)
+10. [Other differences from stock MeshCore](#other-differences-from-stock-meshcore)
+11. [Limitations & scope](#limitations--scope)
+12. [Your responsibility](#your-responsibility)
 
 ---
 
@@ -50,6 +52,7 @@ If the firmware can't tell for sure that a packet is public, it treats it as **p
 
 - **Your callsign must really go out on air.** Adverts only have room for the first 31 characters of the node name (23 if you share your location). Ham mode only switches on if your callsign is inside the part adverts actually send, and it has to be a whole word, so `N0CALL` doesn't count inside `N0CALLS`.
 - **Private packets never go out at the wrong power.** The firmware sets the power before every packet. If the radio refuses the private power level, that private packet is **dropped instead of sent**, and `ham` shows a warning.
+- **Ham power only on ham frequencies.** Ham mode only switches on while the radio is inside a US amateur band: **902–928 MHz** (33 cm) or **420–450 MHz** (70 cm). The whole signal has to fit, so the frequency plus or minus half the bandwidth must stay inside the band. This follows the radio's *actual* frequency, so it also covers a temporary `tempradio` change. If the radio moves outside the band, ham mode waits and every packet uses the normal `set tx` power until it moves back.
 - **Damaged settings turn ham mode off.** Settings are saved twice with a checksum. If one copy gets damaged (for example by a power cut while saving), the other is used. If both are damaged, ham mode stays **OFF** until you set it up again.
 
 ---
@@ -205,7 +208,7 @@ All commands start with `ham`. They work over the serial console and over remote
 |---|---|
 | **ON** | Working. Public and private packets use their own power levels. |
 | **OFF** | Turned off with `ham off` (or never turned on). Every packet uses the normal `set tx` power. |
-| **WAITING** | You typed `ham on`, but something is missing: no callsign is set, the node name doesn't include the callsign as its own word, or the callsign gets cut off in adverts. Until you fix it, every packet uses the normal `set tx` power. |
+| **WAITING** | You typed `ham on`, but something is missing: no callsign is set, the node name doesn't include the callsign as its own word, the callsign gets cut off in adverts, or the radio isn't on a US ham band. Until you fix it, every packet uses the normal `set tx` power. |
 
 <details>
 <summary>Older command names (still work)</summary>
@@ -232,6 +235,22 @@ All commands start with `ham`. They work over the serial console and over remote
 
 ---
 
+## Power settings & board limits
+
+`ham public` and `ham private` use **exactly the same numbers as `set tx`**. Whatever a number does with `set tx` on your board, it does the same here.
+
+- **The number is what the LoRa chip puts out, not always what leaves the antenna.**
+  - **Boards without an amplifier** (Heltec V3, RAK4631, most small boards): the number is roughly the output power in dBm.
+  - **Boards with an amplifier** (Station G2/G3, Heltec V4, most "1 W" boards): the number is the *drive level* into the amplifier. The real output is much higher. For example, the Station G2 is set to 7 by default and puts out about 27 dBm.
+- **Each chip has a ceiling.** SX1262/SX1268/LLCC68 and LR11xx chips accept up to **22**. Older SX1276/SX1278 chips accept up to about **20**. The firmware lets you type -9 to 30 and does **not** know your board's limit.
+  - If **private** power is higher than the chip accepts, the radio refuses it and every private packet is **blocked** (`ham` shows a warning). Lower `ham private` until the warning stops.
+  - If **public** power is higher than the chip accepts, public packets go out at whatever power the radio last accepted.
+- **Amplifier boards can be damaged by too much drive.** Stock MeshCore notes, for example, that the Station G2 should not be driven past 19. Stay within what your board's maker recommends.
+- **Measure it.** The only way to know your real output is a power meter or a calibrated SDR. Check both levels after setup.
+- **Antenna gain counts for Part 15.** The unlicensed limit is about the power that leaves the antenna, including its gain. A high-gain antenna on a repeater can push your private level over the limit even if the radio setting looks low. Work out your private number from the measured output **plus** your antenna gain.
+
+---
+
 ## Troubleshooting & FAQ
 
 **`ham` says `WAITING - no callsign set`**
@@ -242,6 +261,9 @@ The node name has to contain your callsign as its own word, for example `set nam
 
 **`ham` says `... gets cut off in adverts`**
 Your name is too long, so adverts drop the end of it, including your callsign. Move the callsign to the start: `set name N0CALL Hilltop Backbone`.
+
+**`ham` says `WAITING - radio is on ... MHz, not inside a US ham band`**
+The radio's frequency (plus or minus half the bandwidth) is outside 902–928 MHz and 420–450 MHz, so ham power is not allowed there. Check `get radio`. If a `tempradio` change is active, ham mode comes back on by itself when it ends. Near a band edge, a narrower bandwidth or a frequency further inside the band fixes it.
 
 **`ham` shows `WARNING: ... private pkts blocked`**
 The radio refused your private power setting, so the node dropped those private packets rather than risk sending them at ham power. Pick a value your board supports, for example `ham private 10`.
@@ -257,7 +279,7 @@ That's the automatic station ID. A busy node sends at most one zero-hop advert e
 - The name must match the app **exactly**, including capital letters: `#Nebraska` and `#nebraska` are different channels.
 
 **My board has an amplifier (Station G2/G3, 1 W boards). Are the numbers the real output power?**
-No. On those boards, the number is the drive level going into the amplifier, exactly like the normal `set tx`. Measure the real output with a meter and pick your two numbers from that.
+No. See [Power settings & board limits](#power-settings--board-limits).
 
 **Does this work on companion radios (the one paired to my phone)?**
 No, only repeaters and room servers. Your companion sends at its own normal power. Any repeater running this firmware still applies the public/private split when it **passes along** your companion's packets.
@@ -279,6 +301,17 @@ These are small changes that came up while running this firmware on a real netwo
 - **Automatic station ID** (only while ham mode is ON): a zero-hop advert at most every 9 minutes, only while you're sending public traffic. See [Station ID](#station-id-automatic).
 
 `ver` shows the firmware version as **`v1.19.0-ham`**.
+
+---
+
+## Limitations & scope
+
+- **Made for the US only.** The rules this firmware follows are FCC Part 97 (amateur) for public traffic and Part 15 (unlicensed) for private traffic, and the band check only knows US ham bands. Other countries have different bands, power limits and ID rules.
+- **Station ID timing is best effort.** The ID usually goes out within 10 minutes of public traffic, but a very busy channel, a reboot or a radio fault can delay it. Keep an eye on `ham stats` if ID timing matters to you.
+- **No ID right at the end of a conversation.** The ID is only sent on its timer. The firmware can't tell when a conversation is "over", so there is no extra ID after the last message.
+- **Public/private sorting is based on packet type and channel key.** A packet counts as public only if it is one of the types in the [table above](#what-counts-as-public-and-what-counts-as-private) or a channel message that matches the Public key or a #hashtag you added. Anything the firmware can't recognize goes out at private power. A private channel that happens to use a known key (for example someone else's #hashtag name) will be treated as public.
+- **The band check looks at frequency only.** It makes sure the signal sits inside 902–928 MHz or 420–450 MHz. It doesn't check other band-plan rules, local coordination, or interference with other users.
+- **Only repeaters and room servers.** Companion radios, sensors and other roles are stock.
 
 ---
 

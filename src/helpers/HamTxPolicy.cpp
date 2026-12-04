@@ -60,6 +60,7 @@ HamTxPolicy::HamTxPolicy() {
   _prefs.enabled = HAM_ENABLED;
 #endif
   _self_pub_key = NULL;
+  _lo_khz = _hi_khz = 0;
   _prefs.id_off = 0;
   _prefs.id_interval_secs = HAM_ID_INTERVAL_SECS;
   _n_pub = _n_enc = _n_ids = _n_vetoed = 0;
@@ -217,7 +218,29 @@ const char* HamTxPolicy::inactiveReason(const char* node_name) const {
   if (!_prefs.enabled) return "disabled";
   if (_prefs.callsign[0] == 0) return "no callsign";
   if (!containsWordNoCase(node_name, _prefs.callsign)) return "name lacks callsign";
+  if (!inHamBand()) return "not a ham band";
   return NULL;
+}
+
+void HamTxPolicy::setRadio(float freq_mhz, float bw_khz) {
+  uint32_t f = (uint32_t)(freq_mhz * 1000.0f + 0.5f);
+  uint32_t half = (uint32_t)(bw_khz / 2.0f + 0.5f);
+  _lo_khz = f > half ? f - half : 0;
+  _hi_khz = f + half;
+}
+
+// US amateur bands LoRa uses: 70 cm (420-450 MHz) and 33 cm (902-928 MHz).
+// The whole signal (centre +/- half the bandwidth) has to fit inside the band.
+bool HamTxPolicy::inHamBand() const {
+  if (_lo_khz == 0) return false;   // never told the frequency: play safe
+  return (_lo_khz >= 420000UL && _hi_khz <= 450000UL)
+      || (_lo_khz >= 902000UL && _hi_khz <= 928000UL);
+}
+
+void HamTxPolicy::bandProblem(char* reply, const char* prefix) const {
+  uint32_t c = (_lo_khz + _hi_khz) / 2;
+  sprintf(reply, "%sradio is on %lu.%03lu MHz, not inside a US ham band (420-450 or 902-928 MHz)",
+    prefix, (unsigned long)(c / 1000), (unsigned long)(c % 1000));
 }
 
 bool HamTxPolicy::isActive(const char* node_name) const {
@@ -364,8 +387,10 @@ bool HamTxPolicy::handleCommand(const char* command, char* reply, const char* no
       sprintf(reply, "OFF - all packets use normal 'tx' power. Type: ham on");
     } else if (_prefs.callsign[0] == 0) {
       strcpy(reply, "WAITING - no callsign set. Type: ham callsign YOURCALL");
-    } else {
+    } else if (!containsWordNoCase(node_name, _prefs.callsign)) {
       nameProblem(reply, "WAITING - ", node_name, full_name);
+    } else {
+      bandProblem(reply, "WAITING - ");
     }
     if (_load_failed && strlen(reply) < 110) strcat(reply, " (settings file was damaged - re-enter settings)");
     if (_n_vetoed > 0 && strlen(reply) < 100) {
@@ -383,7 +408,8 @@ bool HamTxPolicy::handleCommand(const char* command, char* reply, const char* no
     const char* why = inactiveReason(node_name);
     if (why == NULL) strcpy(reply, "OK - ham mode ON");
     else if (_prefs.callsign[0] == 0) strcpy(reply, "OK - but still WAITING: set callsign with 'ham callsign YOURCALL'");
-    else nameProblem(reply, "OK - but WAITING: ", node_name, full_name);
+    else if (!containsWordNoCase(node_name, _prefs.callsign)) nameProblem(reply, "OK - but WAITING: ", node_name, full_name);
+    else bandProblem(reply, "OK - but WAITING: ");
 
   } else if (takeWord(p, "off")) {
     _prefs.enabled = 0; dirty = true;
